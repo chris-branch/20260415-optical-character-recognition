@@ -157,22 +157,23 @@ Expected: `"00000000? ILL"`
 
 Extend `parseAccountNumberWithStatus` to attempt single-segment correction for illegible digits.
 
-For each illegible digit:
-1. Try toggling each of the 9 cells in its 3×3 glyph (space↔`_` or space↔`|`)
-2. Count how many variations match a known digit:
-   - **Exactly one match:** substitute the recovered digit and continue
-   - **More than one match:** leave as `"?"`, suffix with ` AMB`
-   - **Zero matches:** leave as `"?"`, suffix with ` ILL` (unchanged from Stage 4)
+For each illegible digit, compare it against all 10 known digit glyphs. A known digit is a
+**candidate correction** if it differs from the illegible glyph in exactly one cell position:
+
+- **Exactly one candidate:** substitute the recovered digit and continue
+- **More than one candidate:** leave as `"?"`, suffix with ` AMB`
+- **Zero candidates:** leave as `"?"`, suffix with ` ILL` (unchanged from Stage 4)
 
 This kata uses simplified `AMB` format — just the suffix, no list of alternatives.
 
-**Single correction** — `123456789` with the last digit's (`9`) bottom-row underscore removed.
-The corrupted `9` glyph `[" _ ", "|_|", "  |"]` has exactly one valid single-segment correction:
+**Single correction** — `123456789` with the first digit's (`1`) bottom-row left pipe added.
+The corrupted `1` glyph `["   ", "  |", "| |"]` differs from exactly one known digit by one
+cell — digit `1` (remove the extra bottom-left pipe):
 
 ```
     _  _     _  _  _  _  _ 
   | _| _||_||_ |_   ||_||_|
-  ||_  _|  | _||_|  ||_|  |
+| ||_  _|  | _||_|  ||_| _|
 
 ```
 
