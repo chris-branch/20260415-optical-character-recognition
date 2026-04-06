@@ -49,7 +49,7 @@ This approach reinforces the TDD skill explicitly: participants can see the conn
 
 ### Digit Reference Map
 
-Each digit is 3 columns wide × 3 rows tall. An account number entry is 4 lines: 3 digit rows + 1 blank delimiter line. Each of the 3 digit rows is exactly 27 characters wide (9 digits × 3 columns). Trailing spaces are significant — parsers must right-pad input rows to 27 characters before slicing into 3-column blocks.
+Each digit is 3 columns wide × 3 rows tall. An account number entry is 4 lines: 3 digit rows + 1 blank delimiter line. Each of the 3 digit rows is exactly 27 characters wide (9 digits × 3 columns). **Trailing spaces are significant** — markdown renderers strip them from the code blocks below, so parsers must right-pad all input rows to 27 characters before slicing into 3-column blocks. The reference map rows are likewise 30 characters (10 digits × 3 columns).
 
 ```
  _     _  _     _  _  _  _  _
@@ -102,7 +102,7 @@ Given: "000000001"  →  Expected: "invalid"  (checksum = 1)
 
 An account number block where one digit's glyph doesn't match any of the 10 known patterns. The unrecognized position becomes `"?"` and the result is suffixed with `" ILL"`.
 
-000000000 with the last digit's middle-right pipe removed (making the last digit unrecognizable). The last digit's row 2 becomes `|  ` (pipe + 2 spaces) instead of `| |`. Note: trailing spaces in the code block below may be stripped by markdown renderers — right-pad each row to 27 characters when using as a test fixture.
+000000000 with the last digit's middle-right pipe removed (making the last digit unrecognizable). The last digit's row 2 becomes `|  ` (pipe + 2 spaces) instead of `| |`. As with all blocks above, right-pad each row to 27 characters when using as a test fixture.
 ```
  _  _  _  _  _  _  _  _  _
 | || || || || || || || ||
