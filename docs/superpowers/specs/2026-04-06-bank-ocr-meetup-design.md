@@ -49,14 +49,14 @@ This approach reinforces the TDD skill explicitly: participants can see the conn
 
 ### Digit Reference Map
 
-```
- _     _  _     _  _   _  _  _
-| |  | _| _||_||_ |_    ||_||_|
-|_|  ||_  _|  | _||_|   ||_| _|
- 0   1  2  3  4  5  6   7  8  9
-```
-
 Each digit is 3 columns wide × 3 rows tall. An account number entry is 4 lines: 3 digit rows + 1 blank delimiter line.
+
+```
+ _     _  _     _  _  _  _  _
+| |  | _| _||_||_ |_   ||_||_|
+|_|  ||_  _|  | _||_|   ||_| _|
+ 0   1  2  3  4  5  6  7  8  9
+```
 
 ### Stage I/O Examples
 
@@ -67,11 +67,27 @@ Given:  ["   ", "  |", "  |"]  →  Expected: "1"
 Given:  [" _ ", "|_|", "|_|"]  →  Expected: "8"
 ```
 
+If the 3×3 block does not match any known digit, `parseDigit` returns `"?"`.
+
 **Stage 2 — Parse a full account number**
+
+000000000:
 ```
-Given: 4-line block for 000000000  →  Expected: "000000000"
-Given: 4-line block for 123456789  →  Expected: "123456789"
+ _  _  _  _  _  _  _  _  _
+| || || || || || || || || |
+|_||_||_||_||_||_||_||_||_|
+
 ```
+Expected: `"000000000"`
+
+123456789:
+```
+    _  _     _  _  _  _  _
+  | _| _||_||_ |_   ||_||_|
+  ||_  _|  | _||_|   ||_| _|
+
+```
+Expected: `"123456789"`
 
 **Stage 3 — Checksum validation**
 
@@ -83,18 +99,30 @@ Given: "000000001"  →  Expected: "invalid"  (checksum = 1)
 ```
 
 **Stage 4 — Illegible digits**
+
+An account number block where one digit's glyph doesn't match any of the 10 known patterns. The unrecognized position becomes `"?"` and the result is suffixed with `" ILL"`.
+
+000000000 with the last digit's middle-right pipe removed (making the last digit unrecognizable):
 ```
-Given: a 4-line block where the first digit is corrupted (unrecognizable)
-→  Expected: "?23456789 ILL"
+ _  _  _  _  _  _  _  _  _
+| || || || || || || || ||
+|_||_||_||_||_||_||_||_||_|
+
 ```
+Expected: `"00000000? ILL"`
 
 **Stage 5 — Ambiguous digits**
-```
-Given: a 4-line block where one digit is missing one segment but uniquely recoverable
-→  Expected: the recovered account number
 
-Given: a 4-line block where one digit is missing one segment but matches multiple valid digits
-→  Expected: the account number with " AMB" appended
+When a digit is illegible, the code should try adding or removing one segment (pipe or underscore) at each position in the 3×3 grid. If exactly one valid digit results, substitute it. If multiple valid digits result, append `" AMB"`.
+
+Note: this kata uses a simplified AMB format (just the suffix, no list of alternatives).
+
+```
+Given: a block where one digit is illegible but has exactly one valid single-segment correction
+→  Expected: the fully recovered account number (no suffix)
+
+Given: a block where one digit is illegible and multiple single-segment corrections are valid
+→  Expected: the account number with the illegible position as "?" and " AMB" appended
 ```
 
 ---
@@ -110,12 +138,14 @@ Given: a 4-line block where one digit is missing one segment but matches multipl
 
 ### Method signatures (language-agnostic)
 
-| Method | Input | Output |
-|--------|-------|--------|
-| `parseDigit(block)` | 3-element string array (the 3 rows) | Single character string (`"0"`–`"9"`) |
-| `parseAccountNumber(lines)` | 4-element string array | 9-character string |
-| `validateChecksum(accountNumber)` | 9-character string | `"valid"` or `"invalid"` |
-| `parseAccountNumberWithStatus(lines)` | 4-element string array | Account number string, optionally suffixed with ` ILL` or ` AMB` |
+| Method | Input | Output | Notes |
+|--------|-------|--------|-------|
+| `parseDigit(block)` | 3-element string array (the 3 rows) | Single character string (`"0"`–`"9"`, or `"?"` for unrecognized) | Used internally by later methods |
+| `parseAccountNumber(lines)` | 4-element string array | 9-character string (digits and/or `"?"`) | Stages 1–2 |
+| `validateChecksum(accountNumber)` | 9-character string | `"valid"` or `"invalid"` | Stage 3 |
+| `parseAccountNumberWithStatus(lines)` | 4-element string array | Account number string, optionally suffixed with ` ERR`, ` ILL`, or ` AMB` | Stages 4–5; supersedes `parseAccountNumber` |
+
+`parseAccountNumberWithStatus` is the final, complete method. It internally calls `parseDigit` (Stage 1), applies `validateChecksum` (Stage 3), and handles illegible/ambiguous cases (Stages 4–5). The suffix priority is: `ILL` > `AMB` > `ERR` (a number with illegible digits is ILL regardless of checksum; a number that is ambiguous is AMB; a fully legible number with a bad checksum is ERR).
 
 ### Stage 1 tests (written, green-ready after implementation)
 Three tests using the Stage 1 I/O examples above, with descriptive names:
@@ -132,7 +162,11 @@ Skeleton tests with descriptive names and expected I/O filled in from the requir
 
 ### Structure
 
-1. **Intro Talking Points** — MICR vs OCR background notes to support the opening history lesson. Covers: what MICR is, why banks use it, how OCR differs, and the connection to this kata.
+1. **Intro Talking Points** — MICR vs OCR background notes to support the opening history lesson:
+   - MICR (Magnetic Ink Character Recognition): the E-13B font printed on the bottom of checks using magnetic ink; machine-readable by specialized readers; used by banks since the 1950s
+   - OCR (Optical Character Recognition): reads characters by their visual shape, not magnetic properties; what scanners and phones do today
+   - The connection: this kata simulates the OCR problem — given a visual encoding of a digit, what number does it represent?
+   - Why it matters: even if juniors have never written a check, every time they scan a document or use a phone to deposit a check, OCR is at work
 
 2. **Session Timeline**
 
@@ -147,18 +181,50 @@ Skeleton tests with descriptive names and expected I/O filled in from the requir
 | 1:45 | Wrap-up: each pair shares one thing they learned or struggled with |
 | 2:00 | Done |
 
-3. **Pairing Tips** — Strong-Style pairing explanation (senior navigates, junior drives), when to suggest swapping roles, how to handle pairs where both are seniors or both are juniors.
+   **Completion benchmarks** (set expectations for yourself, not the group):
+   - Stages 1–2: baseline success for the session — most pairs will reach this
+   - Stage 3: strong result — pairs that approached parsing cleanly will get here
+   - Stages 4–5: excellent — give these pairs the AMB list-of-alternatives extension if they want more
 
-4. **Per-Stage Coaching Notes** — For each stage:
-   - What pairs typically struggle with
-   - A TDD nudge if they're coding without tests
-   - A hint phrased as a question (not an answer) for pairs that are truly stuck
+3. **Pairing Tips**
 
-5. **Common Wrong Turns** — Pitfalls to watch for across the whole session:
-   - Parsing character-by-character instead of 3×3 blocks
-   - Hardcoding digit strings instead of a lookup map/dictionary
-   - Skipping the checksum formula and trying to validate by pattern
-   - Jumping to Stage 5 before Stage 4 is solid
+   This session uses a simplified version of Strong-Style pairing (original concept by Llewellyn Falco): the senior acts as Navigator (explains what to do and why), the junior acts as Driver (writes the code). This is intentionally reversed from "senior takes the keyboard" — it forces seniors to articulate their thinking clearly and gives juniors hands-on muscle memory.
+
+   Suggest swapping roles after each stage completes, or at the 50-minute check-in. For pairs where both are seniors or both are juniors, encourage them to still switch driver/navigator roles regularly rather than one person dominating the keyboard.
+
+4. **Per-Stage Coaching Notes**
+
+   **Stage 1 — Parse a single digit**
+   - *Common struggle:* How to represent the digit map (hardcoded strings? a 2D array? a dictionary?)
+   - *TDD nudge:* "What's the simplest test you could write that would prove `parseDigit` works for the digit `0`?"
+   - *Hint (phrased as a question):* "If you had a lookup table of all 10 digit patterns, what would you use as the key?"
+
+   **Stage 2 — Parse a full account number**
+   - *Common struggle:* Slicing the input into 3×3 blocks — many pairs try to read row by row instead of column-block by column-block
+   - *TDD nudge:* "What would a test look like for the all-zeros account number?"
+   - *Hint:* "If each digit is 3 columns wide, how would you extract columns 0–2, then 3–5, then 6–8... for each of the 3 rows?"
+
+   **Stage 3 — Checksum validation**
+   - *Common struggle:* Getting the index direction right (d1 = rightmost, d9 = leftmost)
+   - *TDD nudge:* "Can you write a test for `123456789` that would fail if the weights are applied in the wrong direction?"
+   - *Hint:* "Try reversing the string before applying weights — does that make the indexing more natural?"
+
+   **Stage 4 — Illegible digits**
+   - *Common struggle:* Deciding where to handle `"?"` — in `parseDigit` or somewhere above it
+   - *TDD nudge:* "What should `parseDigit` return for a glyph it doesn't recognize? Write that test first."
+   - *Hint:* "If `parseDigit` returns `"?"` for unknowns, the account number logic can check for `"?"` in the result string without knowing anything about OCR."
+
+   **Stage 5 — Ambiguous digits**
+   - *Common struggle:* Iterating over all 9 positions in a 3×3 grid and generating variations
+   - *TDD nudge:* "Can you write a test for a known-recoverable digit before writing the recovery logic?"
+   - *Hint:* "A 3×3 grid has 9 cells. For each cell, try toggling it (add a segment if empty, remove if present). How many variations does that produce per digit?"
+
+5. **Common Wrong Turns**
+   - Parsing character-by-character instead of in 3×3 blocks — steer them toward chunking early
+   - Hardcoding digit strings in `if/else` chains instead of a lookup map — point out this will hurt them in Stage 5
+   - Skipping the checksum formula and trying to validate by digit pattern
+   - Jumping to Stage 5 before Stage 4 is solid — `"?"` handling is the foundation for ambiguity
+   - Forgetting the blank 4th line delimiter when constructing test input strings
 
 ---
 
