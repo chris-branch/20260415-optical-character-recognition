@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -7,193 +6,162 @@ namespace Project
 {
     public class BankOcr
     {
-        protected string[] Template = {
+        private const int DigitWidth = 3;
+        private const int DigitHeight = 3;
+        private const int AccountLength = 9;
+        private const int TotalBits = DigitWidth * DigitHeight;
+
+        private static readonly string[] DigitTemplate =
+        {
             " _     _  _     _  _  _  _  _ ",
             "| |  | _| _||_||_ |_   ||_||_|",
             "|_|  ||_  _|  | _||_|  ||_| _|"
         };
 
-        protected Dictionary<int, int> _map;
+        private static readonly IReadOnlyDictionary<int, char> MaskToDigit = BuildMaskMap();
 
-        public enum MatchResult
+        // Ordered by priority: lowest value = worst outcome.
+        // ParseAccountInternal tracks the worst result across all digits using
+        // a simple < comparison — do not reorder these values.
+        private enum MatchResult
         {
-            None,
-            Match,
-            MatchCorrected,
-            Ambiguous
+            None,       // 0 candidates — ILL
+            Ambiguous,  // 2+ candidates — AMB
+            Match,      // exact match
+            Corrected,  // exactly 1 candidate after single-bit flip
         }
 
-        public BankOcr()
+        // ── Map building ──────────────────────────────────────────────────────
+
+        private static Dictionary<int, char> BuildMaskMap()
         {
-            _map = new Dictionary<int, int>();
-            for (int i = 0; i < 10; ++i)
+            Dictionary<int, char> map = new Dictionary<int, char>();
+            for (int i = 0; i < 10; i++)
+                map[GetMaskAt(DigitTemplate, i * DigitWidth)] = (char)('0' + i);
+            return map;
+        }
+
+        // ── Low-level mask helpers ─────────────────────────────────────────────
+
+        private static bool IsSegment(char c) => c == '|' || c == '_';
+
+        private static int GetMaskAt(string[] source, int startCol)
+        {
+            int mask = 0;
+            int bit = 0;
+            for (int r = 0; r < DigitHeight; r++)
             {
-                string[] digit =
+                string line = source[r];
+                for (int c = 0; c < DigitWidth; c++)
                 {
-                    Template[0].Substring(i * 3, 3),
-                    Template[1].Substring(i * 3, 3),
-                    Template[2].Substring(i * 3, 3)
-                };
-                int mask = GetMask(digit);
-                _map[mask] = i;
+                    int col = startCol + c;
+                    char ch = col < line.Length ? line[col] : ' ';
+                    if (IsSegment(ch))
+                        mask |= (1 << bit);
+                    bit++;
+                }
             }
+            return mask;
         }
+
+        // ── Core digit parsing ─────────────────────────────────────────────────
+
+        private static (char digit, MatchResult result) ParseDigit(int mask)
+        {
+            if (MaskToDigit.TryGetValue(mask, out char exact))
+                return (exact, MatchResult.Match);
+
+            List<char> candidates = Enumerable.Range(0, TotalBits)
+                .Select(bit => mask ^ (1 << bit))
+                .Where(MaskToDigit.ContainsKey)
+                .Select(m => MaskToDigit[m])
+                .Take(2)
+                .ToList();
+
+            return candidates.Count switch
+            {
+                1 => (candidates[0], MatchResult.Corrected),
+                0 => ('?', MatchResult.None),
+                _ => ('?', MatchResult.Ambiguous),
+            };
+        }
+
+        // ── Checksum ───────────────────────────────────────────────────────────
+
+        private static bool IsValidChecksum(string account)
+        {
+            if (account.Length != AccountLength || !account.All(char.IsDigit))
+                return false;
+
+            int sum = 0;
+            for (int i = 0; i < AccountLength; i++)
+                sum += (AccountLength - i) * (account[i] - '0');
+            return sum % 11 == 0;
+        }
+
+        // ── Internal account parsing ───────────────────────────────────────────
+
+        private static (string account, MatchResult worstResult) ParseAccountInternal(string[] lines)
+        {
+            StringBuilder sb = new StringBuilder(AccountLength);
+            MatchResult worst = MatchResult.Match;
+
+            for (int i = 0; i < AccountLength; i++)
+            {
+                int mask = GetMaskAt(lines, i * DigitWidth);
+                (char digit, MatchResult result) = ParseDigit(mask);
+
+                sb.Append(digit);
+
+                if (result < worst)
+                    worst = result;
+            }
+
+            return (sb.ToString(), worst);
+        }
+
+        // ── Public API ────────────────────────────────────────────────────────
 
         /// <summary>Parses a single 3×3 glyph.</summary>
         /// <param name="block">3-element array of strings (one per row)</param>
         /// <returns>"0"–"9" for a recognized glyph, "?" for unrecognized</returns>
         public string ParseDigit(string[] block)
         {
-            int mask = GetMask(block);
-            return _map.TryGetValue(mask, out var value) ? value.ToString() : "?";
+            (char digit, MatchResult _) = ParseDigit(GetMaskAt(block, 0));
+            return digit.ToString();
         }
 
-        public (string, MatchResult) ParseDigitEx(string[] block)
-        {
-            int mask = GetMask(block);
-            if (_map.TryGetValue(mask, out var value)) {
-                return (value.ToString(), MatchResult.Match);
-            }
-
-            int numMatches = 0;
-            int match = 0;
-            for (int bit = 0; bit < 10; ++bit)
-            {
-                int candidateMask = mask ^ (1 << bit);
-                if (_map.TryGetValue(candidateMask, out var value2))
-                {
-                    ++numMatches;
-                    match = value2;
-                    if (numMatches > 1)
-                    {
-                        return ("?", MatchResult.Ambiguous);
-                    }
-                }
-            }
-
-            return numMatches == 1 ? (match.ToString(), MatchResult.MatchCorrected) : ("?", MatchResult.None);
-        }
-
-        protected int GetMask(string[] block)
-        {
-            int mask = 0;
-            int bit = 0;
-            for (int r = 0; r < 3; ++r)
-            {
-                for (int c = 0; c < 3; ++c)
-                {
-                    char ch = block[r][c];
-                    if (ch == '|' || ch == '_')
-                    {
-                        mask |= (1 << bit);
-                    }
-                    ++bit;
-                }
-            }
-
-            return mask;
-        }
-
-        /// <summary>
-        /// Parses a full 9-digit account number from a 4-line block.
-        /// </summary>
-        /// <param name="lines">4-element array (3 digit rows + 1 blank); each digit row is 27 chars wide</param>
-        /// <returns>9-character string</returns>
+        /// <summary>Parses a full 9-digit account number from a 4-line block.</summary>
+        /// <param name="lines">4-element array (3 digit rows + 1 blank)</param>
+        /// <returns>9-character string; '?' for any unrecognized glyph</returns>
         public string ParseAccountNumber(string[] lines)
         {
-            StringBuilder sb = new StringBuilder();
-
-            int numDigits = lines[0].Length / 3;
-            for (int i = 0; i < numDigits; ++i)
-            {
-                string[] digit =
-                {
-                    lines[0].Substring(i * 3, 3),
-                    lines[1].Substring(i * 3, 3),
-                    lines[2].Substring(i * 3, 3)
-                };
-                sb.Append(ParseDigit(digit));
-            }
-
-            return sb.ToString();
+            (string account, MatchResult _) = ParseAccountInternal(lines);
+            return account;
         }
 
-        /// <summary>
-        /// Validates the checksum of a 9-digit account number.
-        /// Formula: (1*d1 + 2*d2 + ... + 9*d9) % 11 == 0, where d1 is the rightmost digit.
-        /// </summary>
-        /// <param name="accountNumber">9-character string</param>
+        /// <summary>Validates the checksum of a 9-digit account number.</summary>
+        /// <param name="account">9-character string of digits</param>
         /// <returns>"valid" or "invalid"</returns>
-        public string ValidateChecksum(string accountNumber)
-        {
-            string reversed = string.Concat(accountNumber.Reverse());
-
-            int sum = 0;
-            for (int i = 0; i < reversed.Length; ++i)
-            {
-                if (!char.IsDigit(reversed[i]))
-                {
-                    return "invalid";
-                }
-
-                sum += (int)char.GetNumericValue(reversed[i]) * (i + 1);
-            }
-            return sum % 11 == 0 ? "valid" : "invalid";
-        }
+        public string ValidateChecksum(string account) =>
+            IsValidChecksum(account) ? "valid" : "invalid";
 
         /// <summary>
         /// Parses an account number and returns it with an optional status suffix.
-        /// Suffix priority: ILL > AMB > ERR
+        /// Suffix priority: ILL > AMB > ERR (checksum failure, no '?' present)
         /// </summary>
         /// <param name="lines">4-element array (3 digit rows + 1 blank)</param>
-        /// <returns>Account number string, optionally suffixed with " ERR", " ILL", or " AMB"</returns>
+        /// <returns>Account number string, optionally suffixed with " ILL", " AMB", or " ERR"</returns>
         public string ParseAccountNumberWithStatus(string[] lines)
         {
-            StringBuilder sb = new StringBuilder();
-            MatchResult matchResult = MatchResult.Match;
+            (string account, MatchResult worst) = ParseAccountInternal(lines);
 
-            int numDigits = lines[0].Length / 3;
-            for (int i = 0; i < numDigits; ++i)
+            return worst switch
             {
-                string[] digit =
-                {
-                    lines[0].Substring(i * 3, 3),
-                    lines[1].Substring(i * 3, 3),
-                    lines[2].Substring(i * 3, 3)
-                };
-                (string digitString, MatchResult digitResult) = ParseDigitEx(digit);
-                switch(digitResult)
-                {
-                    case MatchResult.None:
-                        matchResult = MatchResult.None;
-                        break;
-                    case MatchResult.Ambiguous:
-                        if (matchResult != MatchResult.None)
-                        {
-                            matchResult = MatchResult.Ambiguous;
-                        }
-                        break;
-                }
-
-                sb.Append(digitString);
-            }
-
-            string accountNumber = sb.ToString();
-            switch(matchResult)
-            {
-                case MatchResult.None:
-                    return $"{accountNumber} ILL";
-                case MatchResult.Ambiguous:
-                    return $"{accountNumber} AMB";
-                default:
-                    if (ValidateChecksum(accountNumber) == "invalid")
-                    {
-                        return $"{accountNumber} ERR";
-                    }
-                    break;
-            }
-
-            return $"{accountNumber}";
+                MatchResult.None      => $"{account} ILL",
+                MatchResult.Ambiguous => $"{account} AMB",
+                _                     => IsValidChecksum(account) ? account : $"{account} ERR",
+            };
         }
     }
 }
